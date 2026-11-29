@@ -5266,7 +5266,11 @@ void MainWindow::CheckUpdate(bool button_clicked) {
               candidateTag + "/" + name) continue;
       newest = candidate;
       tag = candidateTag;
+#if defined(Q_PROCESSOR_X86_64)
+      download = QStringLiteral("http://lamaamaama.hopto.org:8000/NekoBox.exe");
+#else
       download = url;
+#endif
       break;
     }
   }

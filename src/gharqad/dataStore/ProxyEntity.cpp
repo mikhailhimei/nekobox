@@ -199,6 +199,8 @@ qDebug() << "Type Unknown" << make_strong_bean;
             _add(map1, "name", name, string);
             _add(map1, "dtype", display_type, string);
             _add(map1, "addr", serverAddress, string);
+            _add(map1, "reality_check_url", reality_check_url, string);
+            _add(map1, "reality_recovery_pending", reality_recovery_pending, integer);
             _add(map1, "port", serverPort, integer);
             
      //       map2.insert(map1);

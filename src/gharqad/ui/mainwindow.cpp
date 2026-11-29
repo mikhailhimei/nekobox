@@ -1,3 +1,5 @@
+#include <QRegularExpression>
+#include <QVersionNumber>
 
 
 #include <nekobox/dataStore/Database.hpp>
@@ -5212,6 +5214,76 @@ void MainWindow::CheckUpdate(bool button_clicked) {
   if (*b) {
     return;
   }
+#endif
+
+#ifdef Q_OS_WIN
+  const auto releases = NetworkRequestHelper::HttpGet(
+      "https://api.github.com/repos/mikhailhimei/nekobox/releases");
+  if (!releases.error.isEmpty()) {
+    if (button_clicked) runOnUiThread([this, message = releases.error] {
+      MessageBoxWarning(QObject::tr("Update"), message);
+    });
+    return;
+  }
+  const auto version = [](const QString &tag) {
+    static const QRegularExpression pattern(
+        QStringLiteral("^v?([0-9]+(?:\\.[0-9]+){2,3})(?:-check-user(?:\\.([0-9]+))?)?$"));
+    const auto match = pattern.match(tag);
+    if (!match.hasMatch()) return QVersionNumber();
+    auto segments = QVersionNumber::fromString(match.captured(1)).segments();
+    while (segments.size() < 4) segments.append(0);
+    segments.append(match.captured(2).toInt());
+    return QVersionNumber(segments);
+  };
+  auto newest = version(software_version);
+  if (newest.isNull()) newest = version(QString(NKR_VERSION));
+  if (newest.isNull()) return;
+#if defined(Q_PROCESSOR_ARM_64)
+  const QString installerSuffix = "-windows-arm64-installer.exe";
+#elif defined(Q_PROCESSOR_X86_64)
+  const QString installerSuffix = "-windows64-installer.exe";
+#else
+  const QString installerSuffix = "-windows32-installer.exe";
+#endif
+  QString tag, download;
+  const auto list = QString2QJsonArray(releases.data);
+  for (const auto item : list) {
+    const auto release = item.toObject();
+    if (release.value("draft").toBool()) continue;
+    const auto candidateTag = release.value("tag_name").toString();
+    const auto candidate = version(candidateTag);
+    if (candidate.isNull() || candidate <= newest) continue;
+    for (const auto entry : release.value("assets").toArray()) {
+      const auto asset = entry.toObject();
+      const auto name = asset.value("name").toString();
+      const auto url = asset.value("browser_download_url").toString();
+      if (!name.endsWith(installerSuffix) ||
+          url != QStringLiteral("https://github.com/mikhailhimei/nekobox/releases/download/") +
+              candidateTag + "/" + name) continue;
+      newest = candidate;
+      tag = candidateTag;
+      download = url;
+      break;
+    }
+  }
+  if (download.isEmpty()) {
+    if (button_clicked) runOnUiThread([this] {
+      MessageBoxInfo(QObject::tr("Update"), QObject::tr("No update"));
+    });
+    return;
+  }
+  runOnUiThread([this, tag, download] {
+    if (Configs::dataStore->prepare_exit || property("windowsUpdateDialogOpen").toBool()) return;
+    setProperty("windowsUpdateDialogOpen", true);
+    QMessageBox box(QMessageBox::Information, tr("Update"), tr("Update found: %1").arg(tag),
+                    QMessageBox::NoButton, this);
+    auto *downloadButton = box.addButton(tr("Download"), QMessageBox::AcceptRole);
+    box.addButton(QMessageBox::Cancel);
+    box.exec();
+    setProperty("windowsUpdateDialogOpen", false);
+    if (box.clickedButton() == downloadButton) QDesktopServices::openUrl(QUrl(download));
+  });
+  return;
 #endif
 
   bool is_newer = false;

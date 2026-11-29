@@ -80,6 +80,8 @@ public:
 
   QString name = "";
   QString serverAddress = "127.0.0.1";
+  QString reality_check_url;
+  int reality_recovery_pending = 0;
   int serverPort = 1080;
 
   int id = -1;

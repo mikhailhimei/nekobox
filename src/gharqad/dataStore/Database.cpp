@@ -5,6 +5,9 @@
 #include <memory>
 #include <nekobox/dataStore/ConfigItem.hpp>
 #include <nekobox/dataStore/ProxyEntity.hpp>
+#include <nekobox/dataStore/RealityCheck.hpp>
+#include <QCoreApplication>
+#include <QThreadPool>
 #include <nekobox/dataStore/Utils.hpp>
 #include <string_view>
 
@@ -1120,6 +1123,29 @@ bool ProfileManager::AddProfileBatch(
     ent->id = id;
     group->profiles.append(id);
     this->CacheProfile(ent);
+#ifdef Q_OS_WIN
+    const auto bean = ent->type == "vless" ? ent->TrojanVLESSBean() : nullptr;
+    if (bean && !bean->stream->reality_pbk.isEmpty() &&
+        !RealityCheck::userId(ent->name).isEmpty() && ent->reality_check_url.isEmpty()) {
+      const auto host = ent->serverAddress;
+      const auto uuid = bean->password;
+      const auto name = ent->name;
+      QThreadPool::globalInstance()->start([this, id, host, uuid, name] {
+        const auto url = RealityCheck::discover(host);
+        if (url.isEmpty()) return;
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [this, id, host, uuid, name, url] {
+          if (dataStore->prepare_exit) return;
+          const auto current = GetProfile(id);
+          const auto currentBean = current && current->type == "vless" ? current->TrojanVLESSBean() : nullptr;
+          if (!currentBean || current->serverAddress != host || current->name != name ||
+              currentBean->password != uuid || currentBean->stream->reality_pbk.isEmpty() ||
+              !current->reality_check_url.isEmpty()) return;
+          current->reality_check_url = url;
+          current->Save();
+        }, Qt::QueuedConnection);
+      });
+    }
+#endif
   //  profiles[id] = ent;
   }
 

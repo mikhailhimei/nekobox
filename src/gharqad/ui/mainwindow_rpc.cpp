@@ -934,7 +934,7 @@ void MainWindow::profile_start(int _id, bool do_not_test, bool refresh_key, int 
         bool rpcOK;
         auto [error, result] = defaultClient->StartEntity(&rpcOK, ent);
         if (!rpcOK) {
-            failure = tr("Core did not respond.");
+            failure = error.isEmpty() ? tr("Core did not respond.") : error;
             return false;
         }
 
@@ -1039,6 +1039,7 @@ void MainWindow::profile_start(int _id, bool do_not_test, bool refresh_key, int 
         runOnUiThread([this] {
             this->ui->start_stop_button->setState(Icon::State::CONNECTING);
         });
+#ifdef Q_OS_WIN
         const auto bean = ent->type == "vless" ? ent->TrojanVLESSBean() : nullptr;
         const bool canRecover = refresh_key && bean && !bean->stream->reality_pbk.isEmpty() &&
             !RealityCheck::userId(ent->name).isEmpty() && !bean->password.isEmpty();
@@ -1126,6 +1127,25 @@ void MainWindow::profile_start(int _id, bool do_not_test, bool refresh_key, int 
                 if (runningId() >= 0) url_test_current();
             });
         }
+#else
+        if (refresh_key) {
+            bool changed = false;
+            const auto error = refresh_profile_key(ent, changed);
+            if (!error.isEmpty()) MW_show_log(tr("check-user: starting with the saved profile (%1)").arg(error));
+        }
+        QString failure;
+        const bool started = !Configs::dataStore->prepare_exit && profile_start_stage2(failure, false);
+        if (!started && !Configs::dataStore->prepare_exit) {
+            MW_show_log("<<<<<<<< " + tr("Failed to start profile %1").arg(ent->DisplayTypeAndName()));
+            runOnUiThread([this] { ui->start_stop_button->setState(Icon::State::IDLE); });
+        }
+        runOnUiThread([this] { mu_starting.unlock(); });
+        if (started && !do_not_test) {
+            runOnUiThread([this] {
+                if (runningId() >= 0) url_test_current();
+            });
+        }
+#endif
         // cancel timeout
         runOnUiThread([=,this] {
             restartMsgboxTimer->cancel();

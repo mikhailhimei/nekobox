@@ -1931,7 +1931,11 @@ skip_updater_hide:
     hide();
   }
 #ifndef SKIP_UPDATE_BUTTON
+#ifdef Q_OS_WIN
   if (Configs::windowSettings->startup_update != 0) {
+#else
+  if (Configs::windowSettings->startup_update == true) {
+#endif
     runOnNewThread([=, this] { CheckUpdate(); });
   }
 #endif

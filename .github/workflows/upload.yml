@@ -1,0 +1,24 @@
+name: Upload Windows 5.11.28.8 release assets
+on: push
+permissions:
+  actions: read
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NekoBox-Windows-x64
+          run-id: 46261360287
+          github-token: ${{ github.token }}
+          path: assets
+      - name: Verify and upload Windows x64 installer and portable archive
+        run: |
+          cd assets
+          test -f nekobox-5.11.28.8-windows64-installer.exe
+          test -f nekobox-5.11.28.8-patched.2-windows64.zip
+          sha256sum --check --ignore-missing -- *.sha256
+          gh release upload 5.11.28.8 --repo "$GITHUB_REPOSITORY" -- *.exe *.zip *.sha256
+        env:
+          GH_TOKEN: ${{ github.token }}

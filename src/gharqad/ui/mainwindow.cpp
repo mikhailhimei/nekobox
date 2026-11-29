@@ -1198,7 +1198,7 @@ MainWindow::MainWindow(QWidget *parent)
 #ifndef SKIP_UPDATE_BUTTON
   connect(ui->menu_update, &QAction::triggered, this,
           [=, this] { runOnNewThread([=, this] { CheckUpdate(true); }); });
-#ifndef SKIP_JS_UPDATER
+#if !defined(SKIP_JS_UPDATER) && !defined(Q_OS_WIN)
   if (!QFile::exists(getResource("check_new_release.js"))) {
     goto updater_hide;
   }
@@ -1931,7 +1931,7 @@ skip_updater_hide:
     hide();
   }
 #ifndef SKIP_UPDATE_BUTTON
-  if (Configs::windowSettings->startup_update == true) {
+  if (Configs::windowSettings->startup_update != 0) {
     runOnNewThread([=, this] { CheckUpdate(); });
   }
 #endif

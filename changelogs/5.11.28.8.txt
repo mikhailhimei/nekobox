@@ -1,0 +1,1 @@
+Windows x64: discover the profile API in the background, recover failed profiles once, and download the installer from the project server.

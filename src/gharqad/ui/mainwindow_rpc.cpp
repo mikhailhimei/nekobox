@@ -354,16 +354,6 @@ void MainWindow::setRunning(const std::shared_ptr<Configs::ProxyEntity> &next) {
     running = next;
 }
 
-namespace {
-
-bool isConnectionTimeout(const QString &failure) {
-    const auto message = failure.toLower();
-    return message.contains("timeout") || message.contains("timed out") ||
-        message.contains("deadline exceeded") || message.contains("time out");
-}
-
-} // namespace
-
 void MainWindow::url_test_current() {
     // Snapshot the id here, on the UI thread. The result handler below is posted
     // through runOnUiThread and runs after the core RPC returns; by then the
@@ -404,15 +394,6 @@ void MainWindow::url_test_current() {
             if (!results_0.error.empty()) {
                 const auto failure = QString::fromStdString(results_0.error);
                 MW_show_log(QString("UrlTest error: %1").arg(failure));
-#ifdef Q_OS_WIN
-                const auto profile = runningCopy();
-                const auto bean = profile && profile->type == "vless" ? profile->TrojanVLESSBean() : nullptr;
-                if (bean && !bean->stream->reality_pbk.isEmpty() &&
-                    !RealityCheck::userId(profile->name).isEmpty() && !bean->password.isEmpty()) {
-                    profile_start(testId, true, true, isConnectionTimeout(failure) ? 1 : 2);
-                    return;
-                }
-#endif
             }
             auto profile = Configs::profileManager->GetProfile(testId);
             if (profile != nullptr){
@@ -715,7 +696,7 @@ bool MainWindow::set_system_dns(bool set, bool save_set) {
 }
 
 QString MainWindow::refresh_profile_key(
-    const std::shared_ptr<Configs::ProxyEntity> &profile, bool &changed, bool compareIp, bool persist) {
+    const std::shared_ptr<Configs::ProxyEntity> &profile, bool &changed) {
     changed = false;
     QString name, address, uuid, checkServer;
     int port = 0;
@@ -768,9 +749,6 @@ QString MainWindow::refresh_profile_key(
         return tr("Invalid key response.");
     }
     const auto result = data.object();
-    const auto ip = result.value("ip").toString().trimmed();
-    if (compareIp && IsIpAddress(ip) && SameNumericIpAddress(ip, address)) return {};
-
     const auto link = result.value("vless").toString().trimmed();
     if (!link.startsWith("vless://")) return tr("Invalid or missing VLESS key.");
 
@@ -795,14 +773,6 @@ QString MainWindow::refresh_profile_key(
             error = tr("Invalid VLESS Reality key.");
             return;
         }
-        if (compareIp) {
-            const auto candidateIp = IsIpAddress(ip) ? ip : replacement.serverAddress;
-            if (!IsIpAddress(candidateIp)) {
-                error = tr("Invalid or missing IP address.");
-                return;
-            }
-            if (SameNumericIpAddress(candidateIp, address)) return;
-        }
         const auto returnedId = RealityCheck::userId(replacement.name);
         if (!returnedId.isEmpty() && returnedId != userId) {
             error = tr("The VLESS key belongs to another user.");
@@ -825,7 +795,7 @@ QString MainWindow::refresh_profile_key(
         target->FromJson(settings);
         current->serverAddress = replacement.serverAddress;
         current->serverPort = replacement.serverPort;
-        if (persist && !current->Save()) {
+        if (!current->Save()) {
             target->FromJson(savedSettings);
             current->serverAddress = address;
             current->serverPort = port;
@@ -848,36 +818,36 @@ QString MainWindow::refresh_profile_key(
 void MainWindow::on_menu_refresh_profile_key_triggered() {
     CHECK_ACTION_ACCESS_W
     const auto selected = get_now_selected_list();
-    if (selected.size() != 1) return;
-    const auto profile = Configs::profileManager->GetProfile(selected.first());
-    if (!profile || profile->type != "vless") return;
-    const auto bean = profile->TrojanVLESSBean();
+    const auto profile = selected.size() == 1 ? Configs::profileManager->GetProfile(selected.first()) : nullptr;
+    const auto bean = profile && profile->type == "vless" ? profile->TrojanVLESSBean() : nullptr;
     if (!bean || bean->stream->reality_pbk.isEmpty() ||
         RealityCheck::userId(profile->name).isEmpty() || bean->password.isEmpty()) {
         QMessageBox::information(this, tr("Refresh key"), tr("Select a VLESS Reality profile with a P or T user ID."));
         return;
     }
     if (!mu_starting.tryLock()) return;
+    ui->refresh_key_button->setEnabled(false);
     runOnNewThread([this, profile] {
         bool changed = false;
         const auto error = refresh_profile_key(profile, changed);
         runOnUiThread([this, profile, error, changed] {
             mu_starting.unlock();
+            ui->refresh_key_button->setEnabled(true);
             if (Configs::dataStore->prepare_exit) return;
             if (!error.isEmpty()) {
                 QMessageBox::warning(this, tr("Refresh key"), error);
             } else if (changed) {
                 refresh_proxy_list(profile->id);
-                if (runningId() == profile->id) profile_start(profile->id, true, false);
+                if (runningId() == profile->id) profile_start(profile->id, true);
                 MW_show_log(tr("Profile key updated."));
             } else {
-                QMessageBox::information(this, tr("Refresh key"), tr("The server IP is already up to date."));
+                QMessageBox::information(this, tr("Refresh key"), tr("The key is already up to date."));
             }
         });
     });
 }
 
-void MainWindow::profile_start(int _id, bool do_not_test, bool refresh_key, int recoveryMode) {
+void MainWindow::profile_start(int _id, bool do_not_test) {
     
     if (Configs::dataStore->prepare_exit) return;
 #ifdef Q_OS_UNIX
@@ -918,7 +888,7 @@ void MainWindow::profile_start(int _id, bool do_not_test, bool refresh_key, int 
         return;
     }
 
-    auto profile_start_stage2 = [=, this](QString &failure, bool quiet) {
+    auto profile_start_stage2 = [=, this](QString &failure) {
         //
         if (ent->type == "xray") {
             const auto xrayError = Configs::ValidateBuiltinXrayVersion();
@@ -940,7 +910,6 @@ void MainWindow::profile_start(int _id, bool do_not_test, bool refresh_key, int 
 
         if (!error.isEmpty()) {
             failure = error;
-            if (quiet) return false;
             if (error.contains("configure tun interface")) {
                 runOnUiThread([=, this] {
 
@@ -1039,104 +1008,11 @@ void MainWindow::profile_start(int _id, bool do_not_test, bool refresh_key, int 
         runOnUiThread([this] {
             this->ui->start_stop_button->setState(Icon::State::CONNECTING);
         });
-#ifdef Q_OS_WIN
-        const auto bean = ent->type == "vless" ? ent->TrojanVLESSBean() : nullptr;
-        const bool canRecover = refresh_key && bean && !bean->stream->reality_pbk.isEmpty() &&
-            !RealityCheck::userId(ent->name).isEmpty() && !bean->password.isEmpty();
-        const auto testUrl = QString(Configs::dataStore->test_latency_url);
-        const auto stopForRecovery = [this] {
-            bool stopped = false;
-            QMetaObject::invokeMethod(this, [this, &stopped] { stopped = profile_stop(false, true, false); },
-                                      Qt::BlockingQueuedConnection);
-            return stopped;
-        };
-        const auto connectAndTest = [&](QString &failure, bool quiet) {
-            if (!profile_start_stage2(failure, quiet)) return false;
-            if (!canRecover) return true;
-            libcore::TestReq request;
-            request.test_current = true;
-            request.outbound_tags.push_back("proxy");
-            request.url = testUrl.toStdString();
-            bool rpcOK = false;
-            const auto result = defaultClient->Test(&rpcOK, request);
-            if (!rpcOK || !result || result->results.empty()) {
-                failure = tr("Connection test did not respond.");
-            } else {
-                const auto &test = result->results.front();
-                if (test.error.empty() && test.latency_ms > 0) return true;
-                failure = test.error.empty() ? tr("Connection test failed.")
-                                             : QString::fromStdString(test.error);
-            }
-            return false;
-        };
-        const auto recover = [&](int mode, QString &failure) {
-            const auto oldAddress = ent->serverAddress;
-            const auto oldPort = ent->serverPort;
-            const auto oldSettings = ent->TrojanVLESSBean()->ToJson();
-            QMetaObject::invokeMethod(this, [=] {
-                ent->reality_recovery_pending = mode;
-                ent->Save();
-            }, Qt::BlockingQueuedConnection);
-            bool changed = false;
-            const auto requestError = refresh_profile_key(ent, changed, mode == 1, false);
-            if (!requestError.isEmpty()) {
-                MW_show_log(tr("check-user: %1").arg(requestError));
-                return false;
-            }
-            const bool connected = changed && !Configs::dataStore->prepare_exit &&
-                connectAndTest(failure, true);
-            QMetaObject::invokeMethod(this, [&, this] {
-                if (changed && !connected) {
-                    if (auto target = ent->unlock(ent->TrojanVLESSBean())) {
-                        target->FromJson(oldSettings);
-                        ent->serverAddress = oldAddress;
-                        ent->serverPort = oldPort;
-                    }
-                }
-                ent->reality_recovery_pending = 0;
-                ent->Save();
-                refresh_proxy_list(ent->id);
-            }, Qt::BlockingQueuedConnection);
-            if (!connected && changed && runningId() == ent->id) stopForRecovery();
-            return connected;
-        };
-
         QString failure;
-        bool started = false;
-        if (!Configs::dataStore->prepare_exit) {
-            const int pending = canRecover ? (recoveryMode ? recoveryMode : ent->reality_recovery_pending) : 0;
-            if (recoveryMode) {
-                failure = recoveryMode == 1 ? tr("Connection timed out.") : tr("Connection test failed.");
-            }
-            if (pending) started = recover(pending, failure);
-            if (!started && failure.isEmpty()) started = connectAndTest(failure, canRecover);
-            if (!started && canRecover && !pending && !Configs::dataStore->prepare_exit) {
-                if (stopForRecovery()) started = recover(isConnectionTimeout(failure) ? 1 : 2, failure);
-            }
-        }
-        if (!started && runningId() < 0 && !Configs::dataStore->prepare_exit) {
+        const bool started = !Configs::dataStore->prepare_exit && profile_start_stage2(failure);
+        if (!started && !Configs::dataStore->prepare_exit) {
             MW_show_log("<<<<<<<< " + tr("Failed to start profile %1").arg(ent->DisplayTypeAndName()) +
                         (failure.isEmpty() ? QString() : ": " + failure));
-            runOnUiThread([this] {
-                ui->start_stop_button->setState(Icon::State::IDLE);
-            });
-        }
-        runOnUiThread([this] { mu_starting.unlock(); });
-        if (started && !do_not_test && !canRecover) {
-            runOnUiThread([this] {
-                if (runningId() >= 0) url_test_current();
-            });
-        }
-#else
-        if (refresh_key) {
-            bool changed = false;
-            const auto error = refresh_profile_key(ent, changed);
-            if (!error.isEmpty()) MW_show_log(tr("check-user: starting with the saved profile (%1)").arg(error));
-        }
-        QString failure;
-        const bool started = !Configs::dataStore->prepare_exit && profile_start_stage2(failure, false);
-        if (!started && !Configs::dataStore->prepare_exit) {
-            MW_show_log("<<<<<<<< " + tr("Failed to start profile %1").arg(ent->DisplayTypeAndName()));
             runOnUiThread([this] { ui->start_stop_button->setState(Icon::State::IDLE); });
         }
         runOnUiThread([this] { mu_starting.unlock(); });
@@ -1145,7 +1021,6 @@ void MainWindow::profile_start(int _id, bool do_not_test, bool refresh_key, int 
                 if (runningId() >= 0) url_test_current();
             });
         }
-#endif
         // cancel timeout
         runOnUiThread([=,this] {
             restartMsgboxTimer->cancel();

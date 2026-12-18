@@ -3424,8 +3424,8 @@ https://matsuridayo.github.io/n-configuration/#vpn-tun</translation>
         <translation>Ключ профиля обновлён.</translation>
     </message>
     <message>
-        <source>The server IP is already up to date.</source>
-        <translation>IP сервера уже актуален.</translation>
+        <source>The key is already up to date.</source>
+        <translation>Ключ уже актуален.</translation>
     </message>
     <message>
         <location filename="../../src/nekobox/ui/mainwindow.ui" line="675" />

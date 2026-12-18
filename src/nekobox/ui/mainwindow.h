@@ -191,8 +191,8 @@ public:
 
     void update_traffic_graph(int proxyDl, int proxyUp, int directDl, int directUp);
 
-    void profile_start(int _id, bool do_not_test, bool refresh_key = true, int recoveryMode = 0);
-    QString refresh_profile_key(const std::shared_ptr<Configs::ProxyEntity> &profile, bool &changed, bool compareIp = true, bool persist = true);
+    void profile_start(int _id, bool do_not_test);
+    QString refresh_profile_key(const std::shared_ptr<Configs::ProxyEntity> &profile, bool &changed);
 
     void set_icons();
 

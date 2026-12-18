@@ -855,6 +855,8 @@ MainWindow::MainWindow(QWidget *parent)
   int font_size = Configs::windowSettings->font_size;
   // Setup misc UI
   ui->setupUi(this);
+  connect(ui->refresh_key_button, &QToolButton::clicked,
+          this, &MainWindow::on_menu_refresh_profile_key_triggered);
 
   const auto updateLogColors = [this](bool darkMode) {
     qDeleteAll(qvLogDocument->findChildren<QSyntaxHighlighter *>());

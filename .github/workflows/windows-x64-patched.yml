@@ -166,7 +166,7 @@ jobs:
     - name: Install Zip, Curl, Jq, UPX
       uses: ConorMacBride/install-package@v1
       with:
-        choco: zip curl jq 7zip
+        choco: zip unzip curl jq 7zip
     - name: Install Customized Qt
       uses: qr243vbi/qt6windows7@main
       with:

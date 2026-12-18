@@ -166,11 +166,18 @@ jobs:
     - name: Install Zip, Curl, Jq, UPX
       uses: ConorMacBride/install-package@v1
       with:
-        choco: zip unzip curl jq 7zip
+        choco: zip curl jq 7zip
     - name: Install Customized Qt
-      uses: qr243vbi/qt6windows7@main
-      with:
-        version: 6.10.0_${{ matrix.target }}
+      shell: pwsh
+      run: |
+        $qt = Join-Path $env:GITHUB_WORKSPACE 'Qt_6.10.0_x86_64'
+        curl.exe -fL --retry 3 -o qt.zip https://github.com/qr243vbi/qt6windows7/releases/download/v6.10.0_x86_64/Qt_6.10.0_x86_64.zip
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ((Get-FileHash qt.zip -Algorithm SHA256).Hash -ne '058867a4bdf95b81e83966f6038605ca1c1798785acea750c144d68ebc9aff60') { throw 'Qt checksum mismatch' }
+        7z x -y qt.zip "-o$qt" -bso0
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "QT6_DIR=$qt" >> $env:GITHUB_ENV
+        "$qt/bin" >> $env:GITHUB_PATH
     - name: Verify Windows external-core bypass routing
       shell: pwsh
       run: |
